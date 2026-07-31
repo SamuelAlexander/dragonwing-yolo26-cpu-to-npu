@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+AGENTS.md
+CLAUDE.md
+PLAN.md
+SHOTLIST.md
+NOTES.md
+HANDOFF.md

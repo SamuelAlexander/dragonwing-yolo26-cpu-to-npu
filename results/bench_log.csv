@@ -1,0 +1,6 @@
+date,label,backend,precision,model,runs,mean_ms,p50_ms,p90_ms,fps,bus_detections
+2026-07-31T04:46:58.418644+00:00,cpu_float32_1thread,cpu,default,yolo26n_det_qcs9075.tflite,50,205.55,205.54,205.68,4.9,person 0.90; bus 0.89; person 0.87; person 0.87; person 0.67
+2026-07-31T04:47:04.473579+00:00,cpu_float32_8thread,cpu,default,yolo26n_det_qcs9075.tflite,50,35.45,34.91,36.23,28.2,person 0.90; bus 0.89; person 0.87; person 0.87; person 0.67
+2026-07-31T04:47:10.514466+00:00,htp_default,htp,default,yolo26n_det_qcs9075.tflite,50,12.43,12.43,12.53,80.5,person 0.89; bus 0.89; person 0.87; person 0.87; person 0.66
+2026-07-31T05:00:38.152022+00:00,htp_w8a8,htp,default,yolo26n_det_w8a8_qcs9075.tflite,50,6.51,6.59,6.71,153.6,person 0.50; bus 0.50; person 0.50; person 0.50; person 0.50
+2026-07-31T05:00:39.793531+00:00,cpu_w8a8_8thread,cpu,default,yolo26n_det_w8a8_qcs9075.tflite,50,15.12,14.40,19.86,66.1,person 0.50; person 0.50; person 0.50; person 0.50; bus 0.50
