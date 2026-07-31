@@ -451,7 +451,7 @@ That 28.2 FPS is the model in isolation, though. Run the whole video pipeline wi
 
 **NPU: the actual headline.** 12.43 ms float, 6.51 ms quantized. 2.9x faster than 8-thread CPU at the same precision, with the CPU cores left free for your application.
 
-**Farm profiles differ from board numbers.** The first guide in this series checked its own board measurements against AI Hub's cloud device farm profile for the same file: the ordering held (NPU well ahead of CPU) but the absolute numbers didn't match (farm CPU 63.8 ms vs its board's 235.98 ms, farm NPU 4.97 ms vs 9.27 ms). Trust numbers from your own board over a farm profile.
+**Farm profiles differ from board numbers.** AI Hub can also profile your compiled model on its own device farm (`hub.submit_profile_job`), without you owning a board at all. We ran this for the float model: the farm reports 8.74 ms NPU, faster than this board's own 12.43 ms. The first guide in this series found the same pattern on YOLOv11n (farm NPU 4.97 ms vs its board's 9.27 ms). Farm numbers are a useful sanity check before your hardware even arrives, but they're optimistic; trust your own board's numbers for anything you're shipping.
 
 ## Results
 
