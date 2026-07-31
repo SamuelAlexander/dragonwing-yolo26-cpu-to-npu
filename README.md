@@ -1,6 +1,6 @@
-# YOLO26 on the Dragonwing IQ-9075: from first detection to 153 FPS on the NPU
+# YOLO26 on the Dragonwing IQ-9075: 31x faster object detection on the NPU
 
-Run YOLO26 on the Dragonwing IQ-9075: from 4 FPS on the CPU to 153 FPS on the NPU, with every step verified on real hardware.
+Run YOLO26 on the Dragonwing IQ-9075: from 4.9 FPS on the CPU to 153.6 FPS on the NPU, a 31x speedup, with every step verified on real hardware.
 
 **Author:** Samuel Alexander  
 **Target:** Qualcomm Dragonwing IQ-9075 EVK  
@@ -13,17 +13,15 @@ By the end, you'll have a working object detector on your board, running on the 
 
 ![YOLO26 detecting a woman playing tennis on the IQ-9075](images/hero.gif)
 
-This is one of two starting points for this series. [The same walkthrough exists for YOLOv11](https://github.com/SamuelAlexander/dragonwing-yolov11-cpu-to-npu) if you'd rather begin with that model generation instead. Both cover the same ground, so pick whichever you want and move on to later guides from there.
-
 ## See it in action
 
 The same model, the same board, two different scenes, straight off the board's NPU. A concert clip under stage lighting that trips up plenty of detectors:
 
-![Band performance with three musicians boxed: singer 0.84, bassist 0.74, and a third performer 0.50 at the frame edge](images/band-detection.jpg)
+![Band on a dark stage under blue and white lighting: the singer boxed at 0.84, the bassist at 0.76, and a third performer at the right edge of the frame at 0.66](images/band-detection.jpg)
 
-A basketball game, mid-dunk, with players and the courtside camera operator picked up:
+A basketball game, mid-dunk, with the whole floor picked up:
 
-![Basketball game with the dunker hanging on the rim at 0.42, the courtside camera operator at 0.79, and two players on the floor](images/basketball-detection.jpg)
+![Basketball arena with seven people boxed: the dunker hanging from the rim at 0.69, the courtside camera operator at 0.70, and five players spread across the court between 0.45 and 0.78](images/basketball-detection.jpg)
 
 Both are stock video clips run through the exact pipeline this guide builds. Nothing is hand-tuned per scene. The full annotated videos these frames came from are in [`results/`](results/).
 
@@ -100,14 +98,6 @@ If that command isn't found, install it:
 - **Mac:** `brew install python@3.12`
 - **Linux (Ubuntu 24.04):** `sudo apt install python3.12`
 - **Windows:** use [WSL](https://learn.microsoft.com/en-us/windows/wsl/install), then follow the Linux instructions inside it
-
-**Gotcha: on an Apple Silicon Mac, check your Python is actually ARM.** `qai-hub-models` depends on `ai-edge-litert`, which publishes macOS wheels for arm64 only. If your `python3.12` is an x86_64 build running under Rosetta (easy to end up with if your Homebrew lives in `/usr/local` rather than `/opt/homebrew`), pip can't satisfy that dependency. Instead of saying so, it silently walks backwards through old releases until it finds one that fits, and installs something outdated that fails later with a confusing `QAIRT version` error. Check before you install:
-
-```bash
-python3.12 -c "import platform; print(platform.machine())"
-```
-
-`arm64` is what you want. If it says `x86_64` on an M-series Mac, install an ARM Python and use that instead.
 
 Then create a virtual environment and install the AI Hub tools:
 
@@ -227,9 +217,9 @@ That 4.7 FPS is LiteRT's default setting of one CPU thread. Add `--threads 8` an
 
 Once you're comfortable, point `--source` at your own clip instead, any short `.mp4` works, record one on your phone and `scp` it to the board, or download a free sample from [pexels.com/videos](https://www.pexels.com/videos/).
 
-![A ladder-rack pickup truck (bus 0.62) ahead of a Honda CR-V, detected on the CPU](images/car-highway-detection.jpg)
+![Two white vans side by side on a highway: a GMC van carrying ladders on its roof rack labelled truck 0.80, a Penske rental van labelled bus 0.66, and a dark Subaru further up the road labelled car 0.83](images/car-highway-detection.jpg)
 
-The output video plays at the clip's normal speed; 4.7 FPS is how fast the board classifies each frame, not a playback speed. Watch the full annotated video and you'll catch the model calling the ladder-rack truck `bus` rather than `truck`; the roof rack changes its silhouette enough to fool the classifier. More on that in the results section, and remember this exact frame when you reach Step 8.
+The output video plays at the clip's normal speed; 4.7 FPS is how fast the board classifies each frame, not a playback speed. Watch the full annotated video and you'll catch the model flickering on the Penske van, sometimes `truck`, sometimes `bus`; high-roof vans do that to detectors trained on COCO's 80 categories. More on that in the results section, and remember this exact frame when you reach Step 8.
 
 ## Step 5: detect objects from a live webcam
 
@@ -412,7 +402,7 @@ compile_job.wait()
 compile_job.get_target_model().download("yolo26n_det_w8a8_qcs9075.tflite")
 ```
 
-**Gotcha: this is the one place YOLO26 genuinely differs from YOLOv11.** If you try the convenience path instead (`qai-hub-models export yolo26_det --precision w8a8`), it fails: the zoo's own quantize path for YOLO26 detection is w8a16-only and doesn't produce a `.tflite` at all, only a QNN context binary. The raw API above sidesteps that by quantizing the ONNX export directly rather than going through the zoo's packaged job, and it does produce a working `.tflite`.
+**Gotcha: the obvious shortcut doesn't work here.** If you try the convenience path instead (`qai-hub-models export yolo26_det --precision w8a8`), it fails: the model zoo's own quantize path for YOLO26 detection is w8a16-only and doesn't produce a `.tflite` at all, only a QNN context binary. The raw API above sidesteps that by quantizing the ONNX export directly rather than going through the zoo's packaged job, and it does produce a working `.tflite`.
 
 **Don't want to build the calibration set yourself?** The finished file is already in this repo at `models/yolo26n_det_w8a8_qcs9075.tflite`. Copy it to the board and skip straight to running it.
 
@@ -427,13 +417,17 @@ person     0.50  [217, 402, 335, 877]
 6.5 ms per frame
 ```
 
-Same five objects, same boxes to within a couple of pixels. But look at the scores: every one landed at exactly 0.50. That's not a fluke of this one image, it's the honest cost of quantization on this model. Under float, this model's confidence output uses its full range; under w8a8, ours came back with only 16 distinct values across the whole scale, capped at 0.50. `bus.jpg` happens to be a clip where every real object is confident enough to land in that top bin, which is why every score reads identically here.
+Same five objects, same boxes to within a couple of pixels. But look at the scores: every one landed at exactly 0.50. That's not a fluke of this one image, it's the honest cost of quantization on this model. Under float, this model's confidence output uses its full range; under w8a8, ours came back with only 16 distinct values across the whole scale, capped at 0.50. `bus.jpg` happens to be an image where every real object is confident enough to land in that top bin, which is why every score reads identically here.
 
-You can see the effect more clearly on a harder frame. The ladder-rack truck from Step 4, the one the model calls `bus`, reads `bus 0.61` under the float model and `bus 0.43` under this one, same frame, same box, same class, just a real 18-point drop in confidence:
+Here is the exact frame from Step 4, now through the quantized model on the NPU:
 
-![The same ladder-rack truck as Step 4, side by side: float model reads bus 0.61, quantized model reads bus 0.43, boxes nearly identical](images/quantization-comparison.jpg)
+![The same two vans as Step 4, detected by the quantized model on the NPU with a 93.0 FPS overlay: both vans now labelled truck 0.50 and the car ahead car 0.50, the left van's label clipped by the frame edge](images/npu-w8a8-highway-still.jpg)
 
-The detections themselves don't change, the model still finds the right objects with the right boxes, but if your application reads the confidence score as a meaningful number (filtering by a tight threshold, say, or logging it for later analysis) rather than just a yes/no gate, this is a real cost to know about before you rely on it. Score shifts like that are quantization at work, not the NPU; the same quantized file gives the same answers on the CPU too.
+The corner overlay has gone from 4.7 FPS to 93.0, and the boxes sit almost exactly where they did before. Two things changed. Every score collapsed to 0.50, as expected. And the Penske van switched class: `bus 0.66` under the float model, `truck 0.50` here.
+
+That second change is the practical consequence of the first. The van was always a borderline call between two categories, which is why it flickers between them even in Step 4's float video. Under the float model that call is settled by a real margin between two different numbers. Once quantization flattens the confidence scale, the same call comes down to a tie between two values that both read 0.50. If you think `truck` is the better answer for a Penske rental van, you're right, but the model didn't get more correct here; it got less certain, and the tie broke your way.
+
+So the boxes hold up and the model still finds every vehicle. What you lose is resolution in the confidence number, and with it the tie-breaking between classes that were already close. If your application reads the score as a meaningful quantity (filtering on a tight threshold, ranking detections, logging it for later analysis) rather than as a yes/no gate, budget for that before you rely on it. This is quantization at work, not the NPU; the same quantized file gives the same answers on the CPU too.
 
 One technical note if you write your own loading code: the quantized model's input shape came back as `(1, 3, 640, 640)` instead of the original `(1, 640, 640, 3)`. `yolo_common.py` already detects and handles both automatically.
 
@@ -451,7 +445,7 @@ That 28.2 FPS is the model in isolation, though. Run the whole video pipeline wi
 
 **NPU: the actual headline.** 12.43 ms float, 6.51 ms quantized. 2.9x faster than 8-thread CPU at the same precision, with the CPU cores left free for your application.
 
-**Farm profiles differ from board numbers.** AI Hub can also profile your compiled model on its own device farm (`hub.submit_profile_job`), without you owning a board at all. We ran this for the float model: the farm reports 8.74 ms NPU, faster than this board's own 12.43 ms. The first guide in this series found the same pattern on YOLOv11n (farm NPU 4.97 ms vs its board's 9.27 ms). Farm numbers are a useful sanity check before your hardware even arrives, but they're optimistic; trust your own board's numbers for anything you're shipping.
+**Farm profiles differ from board numbers.** AI Hub can also profile your compiled model on its own device farm (`hub.submit_profile_job`), without you owning a board at all. We ran this for the float model: the farm reports 8.74 ms on the NPU, against 12.43 ms measured here. Farm numbers are a useful sanity check before your hardware even arrives, and they are the right tool for confirming every layer landed on the NPU, but they run optimistic. Trust your own board's numbers for anything you are shipping.
 
 ## Results
 
@@ -476,7 +470,7 @@ Full pipeline speed, same 450-frame clip, start to finish:
 | NPU float, video file (Step 7) | 19 s (about 1.4 s is one-time setup) | 69.8 |
 | NPU w8a8, video file (Step 8) | 17 s (setup included) | 93.9 |
 
-One more thing worth knowing: this model only recognizes 80 object categories (COCO's classes). Anything outside those gets mapped to the closest match it knows, hence the ladder-rack truck becoming a `bus`. Normal behavior, not a bug. Raise `--conf 0.7` for quieter output, or fine-tune on your own classes (a later guide in this series).
+One more thing worth knowing: this model only recognizes 80 object categories (COCO's classes). Anything outside those gets mapped to the closest match it knows, hence the Penske van landing on `bus`. Normal behavior, not a bug. Raise `--conf 0.7` for quieter output, or fine-tune on your own classes (a later guide in this series).
 
 ## Project structure
 
@@ -504,7 +498,7 @@ One more thing worth knowing: this model only recognizes 80 object categories (C
 
 Everything here actually happened during this build.
 
-**`qai-hub-models` won't install, or installs an ancient version.** Check your Python version and architecture: recent releases require `>=3.10,<3.14`, and on Apple Silicon they need an arm64 interpreter, not one running under Rosetta. Covered in Before you start.
+**`qai-hub-models` won't install, or installs an ancient version.** Check your Python version: recent releases require `>=3.10,<3.14`. If your default `python3` resolves to 3.14, pip may silently install an old, incompatible release instead of failing loudly. Use `python3.12` explicitly, as shown in Before you start.
 
 **`qai-hub-models export yolo26_det --precision w8a8` fails or produces a QNN context binary instead of a `.tflite`.** Expected: the zoo's convenience path for YOLO26 detection is w8a16-only with no TFLite target. Step 8 uses the raw API instead, which does produce a working `.tflite`.
 
