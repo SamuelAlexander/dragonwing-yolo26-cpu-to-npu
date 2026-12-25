@@ -43,9 +43,9 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    A[yolo26n .tflite<br/>one file] --> B[Python: load the model]
+    A[yolo26n .tflite<br/>the model file] --> B[Python: load the model]
     B -->|default| C[CPU]
-    B -->|one setting different| D[NPU, the fast one]
+    B -->|"backend=#quot;htp#quot;"| D[NPU, faster]
 ```
 
 ## Terms used in this guide
@@ -54,9 +54,9 @@ Quick definitions so nothing below is a surprise. Each links to further reading 
 
 | Term | Meaning |
 |---|---|
-| **NPU** | Neural Processing Unit. A chip built only to run AI models, faster than a CPU at that one job. This board's NPU is called "Hexagon." |
+| **NPU** | Neural Processing Unit. A chip built only to run AI models, faster than a CPU at that job. This board's NPU is called "Hexagon." |
 | **CPU** | The board's general-purpose processor (8 cores here). Runs any code, including AI models, just slower than the NPU. |
-| **Delegate** | A plugin that tells the AI runtime which chip should run the model. Changing one setting swaps CPU for NPU. |
+| **Delegate** | A plugin that tells the AI runtime which chip should run the model. Changing a setting swaps CPU for NPU. |
 | **Backend** | Which chip a delegate targets: `cpu`, `gpu`, or `htp` (the NPU). |
 | **Quantization** | Shrinking a model's numbers (e.g. 32-bit to 8-bit) so it runs faster, at a small accuracy cost. Optional, covered in Step 8. |
 | **`.tflite`** | A file format for a compiled AI model, ready to run on a device. |
@@ -169,14 +169,14 @@ Every command from here on is run on the board (`ssh` in, then `cd ~/projects/dr
 
 | Script | What it does | Which chip |
 |---|---|---|
-| `run_yolo26_litert.py` | Detect objects in one image (Step 3) | CPU |
+| `run_yolo26_litert.py` | Detect objects in an image (Step 3) | CPU |
 | `video_demo.py` | Detect objects in a video file or live webcam (Steps 4-5) | CPU |
 | `video_demo_npu.py` | Same as above, running on the NPU instead (Step 7) | NPU |
 | `bench.py` | Measure and log inference speed on CPU and NPU (optional, for the curious) | any |
 | `make_chart.py` | Draw the speed comparison chart from `bench.py`'s log (optional) | - |
 | `delegate_probe.py` | Quick check: does a chip accept this model at all? (optional/debug) | any |
 
-## Step 3: detect objects in one image
+## Step 3: detect objects in an image
 
 ```bash
 ../venv/bin/python run_yolo26_litert.py --model ../models/yolo26n_det_qcs9075.tflite \
@@ -268,7 +268,7 @@ This is the part of the guide that's specific to Qualcomm's chip. Changing one s
 
 | | CPU (what you just did) | NPU (this step) |
 |---|---|---|
-| Code change | none, this is the default | add one setting: `backend="htp"` |
+| Code change | none, this is the default | add `backend="htp"` |
 | Script to use | `video_demo.py` | `video_demo_npu.py` |
 | Speed, this model | ~206 ms/frame at the default 1 thread, ~35 ms/frame with `--threads 8` | ~12 ms/frame |
 | Best for | getting started, simple cases | real-time video, anything speed-sensitive |
@@ -467,7 +467,7 @@ Full pipeline speed, same 450-frame clip, start to finish:
 |---|---|---|
 | CPU, video file (Step 4) | 106 s | 4.7 |
 | CPU with `--threads 8`, video file | 32 s | 22.7 |
-| NPU float, video file (Step 7) | 19 s (about 1.4 s is one-time setup) | 69.8 |
+| NPU float, video file (Step 7) | 19 s (about 1.4 s is setup) | 69.8 |
 | NPU w8a8, video file (Step 8) | 17 s (setup included) | 93.9 |
 
 One more thing worth knowing: this model only recognizes 80 object categories (COCO's classes). Anything outside those gets mapped to the closest match it knows, hence the Penske van landing on `bus`. Normal behavior, not a bug. Raise `--conf 0.7` for quieter output, or fine-tune on your own classes (a later guide in this series).
