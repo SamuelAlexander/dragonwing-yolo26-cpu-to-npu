@@ -104,8 +104,10 @@ Then create a virtual environment and install the AI Hub tools:
 ```bash
 python3.12 -m venv ~/qai-hub-env
 source ~/qai-hub-env/bin/activate
-pip install "qai-hub-models[yolo26-det]"
+pip install "qai-hub-models[yolo26-det]==0.59.0"
 ```
+
+> **Gotcha: keep the version.** Newer releases ignore the name in the square brackets, so `ultralytics` is not installed and the export in Step 1 can't load the model (0.70.0, checked 2026-12-26). On a Mac, this Python must also be an arm64 build: with an Intel build, such as Homebrew's under `/usr/local`, pip finds no matching `ai-edge-litert`.
 
 Get your API token from [aihub.qualcomm.com](https://app.aihub.qualcomm.com) → Settings, then connect your computer to your account:
 
