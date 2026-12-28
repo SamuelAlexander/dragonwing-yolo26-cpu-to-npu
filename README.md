@@ -88,6 +88,13 @@ ssh <user>@<board-ip> 'echo board is up'
 
 Don't know your board's IP? Try `ssh <user>@ubuntu.local` first (the board announces itself on the local network under its hostname, `ubuntu` by default). Otherwise check your Wi-Fi router's list of connected devices.
 
+**Get this repo on your computer.** It holds the scripts, the test files and both compiled models. It's about 320 MB to download and 650 MB on disk, mostly the result videos. Run the commands for your computer from this folder:
+
+```bash
+git clone https://github.com/SamuelAlexander/dragonwing-yolo26-cpu-to-npu.git
+cd dragonwing-yolo26-cpu-to-npu
+```
+
 **Install Python on your computer.** AI Hub's tools need 3.10, 3.11, 3.12, or 3.13. Check what you have:
 
 ```bash
@@ -96,7 +103,7 @@ python3.12 --version
 
 If that command isn't found, install it:
 - **Mac:** `brew install python@3.12`
-- **Linux (Ubuntu 24.04):** `sudo apt install python3.12`
+- **Linux (Ubuntu 24.04):** `sudo apt install python3.12 python3.12-venv`
 - **Windows:** use [WSL](https://learn.microsoft.com/en-us/windows/wsl/install), then follow the Linux instructions inside it
 
 Then create a virtual environment and install the AI Hub tools:
@@ -150,8 +157,10 @@ Create a project folder and a Python virtual environment on the board itself:
 ssh <user>@<board-ip>
 mkdir -p ~/projects/dragonwing-yolo26-cpu-to-npu/{scripts,models,results,test-data}
 cd ~/projects/dragonwing-yolo26-cpu-to-npu
+sudo apt update
+sudo apt install -y python3-venv
 python3 -m venv venv
-./venv/bin/pip install ai-edge-litert opencv-python numpy pillow
+./venv/bin/pip install "ai-edge-litert==2.1.6" "opencv-python==5.0.0.93" numpy pillow   # newer versions shift the Step 8 results
 exit
 ```
 
@@ -215,29 +224,29 @@ average 4.7 FPS inference-only
 
 If your numbers come out close to this, everything is working.
 
-That 4.7 FPS is LiteRT's default setting of one CPU thread. Add `--threads 8` and the same clip finishes in 32 seconds instead of 106, at 22.7 FPS, with no NPU involved. Every CPU number in this guide leaves the flag off so the comparisons stay on one basis, and because the NPU is about to beat both figures by a wide margin.
+That 4.7 FPS is LiteRT's default setting of one CPU thread. Add `--threads 8` and the same clip finishes in 32 seconds instead of 106, at 22.7 FPS, with no NPU involved. Unless it says 8 threads, every CPU number in this guide leaves the flag off so the comparisons stay on one basis, and because the NPU is about to beat both figures by a wide margin.
 
 Once you're comfortable, point `--source` at your own clip instead, any short `.mp4` works, record one on your phone and `scp` it to the board, or download a free sample from [pexels.com/videos](https://www.pexels.com/videos/).
 
 ![Two white vans side by side on a highway: a GMC van carrying ladders on its roof rack labelled truck 0.80, a Penske rental van labelled bus 0.66, and a dark Subaru further up the road labelled car 0.83](images/car-highway-detection.jpg)
 
-The output video plays at the clip's normal speed; 4.7 FPS is how fast the board classifies each frame, not a playback speed. Watch the full annotated video and you'll catch the model flickering on the Penske van, sometimes `truck`, sometimes `bus`; high-roof vans do that to detectors trained on COCO's 80 categories. More on that in the results section, and remember this exact frame when you reach Step 8.
+The output video plays at the clip's normal speed; 4.7 FPS is how fast the board classifies each frame, not a playback speed. Watch the full annotated video and you'll catch the model flickering on the Penske van, sometimes `truck`, sometimes `bus`; high-roof vans do that to detectors trained on COCO's 80 categories. More on that in the results section, and remember these two vans when you reach Step 8.
 
 ## Step 5: detect objects from a live webcam
 
 Plug a USB webcam into the board and check it's detected:
 
 ```bash
-ls /dev/video*
+grep . /sys/class/video4linux/video*/name
 ```
 
-You should see `/dev/video0` and `/dev/video1`. If not, unplug and firmly reconnect the webcam (try a different USB port), then check again.
+Look for your webcam's name. It usually appears twice; take the lower number. The scripts open camera 0, so if yours is `video2`, add `--source 2` to every webcam command here and in Step 7. On newer kernels the board's own camera driver can take `video0` and `video1` (`cam-req-mgr` and `cam_sync`). If your webcam isn't listed, unplug and firmly reconnect the webcam (try a different USB port), then check again.
 
 **Option A: save to a video file (works over plain SSH).**
 
 ```bash
 ../venv/bin/python video_demo.py --model ../models/yolo26n_det_qcs9075.tflite \
-    --seconds 30 --out webcam_demo.mp4
+    --seconds 20 --out webcam_demo.mp4
 ```
 
 ```
@@ -275,7 +284,17 @@ This is the part of the guide that's specific to Qualcomm's chip. Changing one s
 | Speed, this model | ~206 ms/frame at the default 1 thread, ~35 ms/frame with `--threads 8` | ~12 ms/frame |
 | Best for | getting started, simple cases | real-time video, anything speed-sensitive |
 
-First, let's prove it works with a small check. This code needs to run on the board, so create the file on your own computer first (any text editor), save it as `check_npu.py`, then copy it over the same way you copied everything else in Step 2:
+The board reaches the NPU through Qualcomm's QNN delegate, which comes along when you install `libqnn1` from Qualcomm's package archive. On the board:
+
+```bash
+ls -l /usr/lib/libQnnTFLiteDelegate.so      # already there? skip the next two lines
+sudo apt-add-repository -y ppa:ubuntu-qcom-iot/qcom-ppa
+sudo apt install -y libqnn1
+```
+
+I ran version 2.46. The archive now offers 2.49, which I haven't tested with this guide.
+
+Now let's prove it works with a small check. This code needs to run on the board, so create the file on your own computer first (any text editor), save it as `check_npu.py`, then copy it over the same way you copied everything else in Step 2:
 
 ```bash
 scp check_npu.py <user>@<board-ip>:projects/dragonwing-yolo26-cpu-to-npu/scripts/
@@ -314,7 +333,7 @@ person     0.66  [0, 556, 70, 873]
 16.6 ms per frame
 ```
 
-Same five detections as Step 3, at about 13x the speed. Two things to expect on the first run, both normal, not errors:
+Same five detections as Step 3, at about 13x the speed. The box numbers look different only because Step 3 prints them on the model's 640x640 input and this script prints them in the photo's own pixels. Two things to expect on the first run, both normal, not errors:
 
 - **A pause and a wall of log text.** Loading the NPU delegate does one-time setup (about 1.4 seconds for this model). It only happens once per program run, never per frame.
 - **A harmless line** that says `rpcmem_android.c: dummy call to rpcmem_init`. Ignore it.
@@ -363,7 +382,7 @@ This step is not required to finish the guide. It shrinks the model further so t
 
 **What quantization is:** the model's numbers are normally 32-bit floats. Shrinking them to 8-bit integers makes the model smaller and lets the NPU's fastest circuits handle it, at an accuracy cost we'll show you honestly below. To do this, AI Hub needs a handful of real sample images ("calibration data") to learn the right number ranges.
 
-This runs on your computer, in the same `qai-hub-env` from Step 1. The code below is the full picture, but note that `my_list_of_26_tensors` is a placeholder: you'll need to load and preprocess your own set of about 20-30 images into that format first (each one a `(1, 3, 640, 640)` tensor). We used `bus.jpg` plus frames sampled from a car-highway clip.
+This runs on your computer, in the same `qai-hub-env` from Step 1. The code below is the full picture, but note that `my_list_of_26_tensors` is a placeholder: you'll need to load and preprocess your own set of about 20-30 images into that format first (each one a float `(1, 3, 640, 640)` tensor: RGB, resized to 640x640, values from 0 to 1). We used `bus.jpg` plus frames sampled from a car-highway clip.
 
 ```python
 import qai_hub as hub
@@ -416,16 +435,18 @@ bus        0.50  [0, 229, 808, 748]
 person     0.50  [33, 407, 217, 916]
 person     0.50  [16, 553, 79, 860]
 person     0.50  [217, 402, 335, 877]
-6.5 ms per frame
+12.5 ms per frame
 ```
 
-Same five objects, same boxes to within a couple of pixels. But look at the scores: every one landed at exactly 0.50. That's not a fluke of this one image, it's the honest cost of quantization on this model. Under float, this model's confidence output uses its full range; under w8a8, ours came back with only 16 distinct values across the whole scale, capped at 0.50. `bus.jpg` happens to be an image where every real object is confident enough to land in that top bin, which is why every score reads identically here.
+The script also times resizing and box filtering, so it prints more than the 6.5 ms the model takes on its own (see Results).
 
-Here is the exact frame from Step 4, now through the quantized model on the NPU:
+Same five objects, and no box edge moved by more than 17 pixels. But look at the scores: every one landed at exactly 0.50. That's not a fluke of this one image, it's the honest cost of quantization on this model. Under float, this model's confidence output uses its full range; under w8a8, ours came back with only 16 distinct values across the whole scale, capped at 0.50. `bus.jpg` happens to be an image where every real object is confident enough to land in that top bin, which is why every score reads identically here.
+
+Here is the frame right before the one from Step 4, now through the quantized model on the NPU:
 
 ![The same two vans as Step 4, detected by the quantized model on the NPU with a 93.0 FPS overlay: both vans now labelled truck 0.50 and the car ahead car 0.50, the left van's label clipped by the frame edge](images/npu-w8a8-highway-still.jpg)
 
-The corner overlay has gone from 4.7 FPS to 93.0, and the boxes sit almost exactly where they did before. Two things changed. Every score collapsed to 0.50, as expected. And the Penske van switched class: `bus 0.66` under the float model, `truck 0.50` here.
+The corner overlay has gone from 4.7 FPS to 93.0, and the boxes sit almost exactly where they did before. Two things changed. Every score collapsed to 0.50, as expected. And the Penske van switched class: the float model calls it `bus` on this frame too, the quantized model `truck 0.50`.
 
 That second change is the practical consequence of the first. The van was always a borderline call between two categories, which is why it flickers between them even in Step 4's float video. Under the float model that call is settled by a real margin between two different numbers. Once quantization flattens the confidence scale, the same call comes down to a tie between two values that both read 0.50. If you think `truck` is the better answer for a Penske rental van, you're right, but the model didn't get more correct here; it got less certain, and the tie broke your way.
 
@@ -438,7 +459,16 @@ One technical note if you write your own loading code: the quantized model's inp
 Everything below is background reading, not required to reproduce this guide. [`scripts/bench.py`](scripts/bench.py) is the tool behind every timing number above: it loads one chip configuration, runs 50 timed passes, and logs mean/p50/p90 timing plus a correctness check to [`results/bench_log.csv`](results/bench_log.csv).
 
 ```bash
-python3 bench.py --model ../models/yolo26n_det_qcs9075.tflite --backend htp --label htp_default
+../venv/bin/python bench.py --model ../models/yolo26n_det_qcs9075.tflite --backend htp --label htp_default
+```
+
+The other two optional scripts need a little more. `make_chart.py` wants matplotlib and an `images` folder, and `delegate_probe.py` wants the name of the setup to try:
+
+```bash
+../venv/bin/pip install matplotlib
+mkdir -p ../images
+../venv/bin/python make_chart.py
+../venv/bin/python delegate_probe.py htp_default
 ```
 
 **CPU: the default is misleading.** LiteRT uses a single CPU thread unless told otherwise. The same float model on all 8 cores runs at 35.45 ms (28.2 FPS) instead of 205.55 ms (4.9 FPS), nearly 6x faster, with no NPU involved at all. The two CPU scripts, `video_demo.py` and `run_yolo26_litert.py`, take `--threads 8` if you want to see it yourself. The NPU script has no such flag, since thread count is a CPU setting.
